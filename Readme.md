@@ -34,3 +34,23 @@ listing editing, and the 8% commission settlement are not yet active.
 
 Use persistent storage when deploying. Do not use this starter
 configuration as a production marketplace without security review.
+
+## Supabase sign-in
+
+The storefront keeps its existing Supabase project URL and publishable key
+in `public/main.js`. These are public client values; never replace the
+publishable key with a service-role key.
+
+Email/password authentication uses Supabase Auth. To enable Google or Apple
+sign-in, enable each provider in the Supabase project's Authentication
+settings and add the provider credentials there. Google requires an OAuth
+client ID and secret. Apple requires its Services ID, Team ID, Key ID, and
+private key. Register the callback URL shown by Supabase with each provider,
+and add the deployed storefront URL to Supabase's allowed redirect URLs.
+
+The storefront calls the `markt-api` Supabase Edge Function, whose source is
+not included in this repository. That function must independently require an
+authenticated user for listing creation and seller-only actions; the public
+listings action should remain available without signing in. Client-side
+checks improve the flow but are not a substitute for server-side
+authorization.

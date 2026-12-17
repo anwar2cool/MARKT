@@ -126,6 +126,7 @@ async function refreshAccount() {
   if (error) {
     currentUser = null;
     updateAccount();
+    toast(`Could not check your sign-in status: ${error.message}`);
     return;
   }
 
@@ -156,7 +157,7 @@ $("#accountForm").addEventListener("submit", async event => {
   event.preventDefault();
 
   const form = new FormData(event.currentTarget);
-  const email = String(form.get("email") || "").trim();
+  const email = String(form.get("email") || "").trim().toLowerCase();
   const password = String(form.get("password") || "");
   const username = String(form.get("username") || "").trim();
 
@@ -223,6 +224,46 @@ $("#accountForm").addEventListener("submit", async event => {
   } finally {
     button.disabled = false;
   }
+});
+
+async function signInWithProvider(provider) {
+  const message = $("#accountMessage");
+  const providerButtons = [
+    $("#googleSignIn"),
+    $("#appleSignIn")
+  ];
+
+  providerButtons.forEach(item => {
+    item.disabled = true;
+  });
+  message.textContent = "";
+
+  try {
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: `${window.location.origin}/`
+      }
+    });
+
+    if (error) throw error;
+    if (!data?.url) {
+      throw new Error("The sign-in provider did not return a redirect URL.");
+    }
+  } catch (error) {
+    message.textContent = error.message || `${provider} sign-in failed.`;
+    providerButtons.forEach(item => {
+      item.disabled = false;
+    });
+  }
+}
+
+$("#googleSignIn").addEventListener("click", () => {
+  signInWithProvider("google");
+});
+
+$("#appleSignIn").addEventListener("click", () => {
+  signInWithProvider("apple");
 });
 
 // Listings display
@@ -299,7 +340,12 @@ $("#sortSelect").addEventListener("change", applyFilters);
 $("#listingForm").addEventListener("submit", async event => {
   event.preventDefault();
 
-  const { data } = await supabase.auth.getSession();
+  const { data, error } = await supabase.auth.getSession();
+  if (error) {
+    toast(`Could not verify your sign-in: ${error.message}`);
+    return;
+  }
+
   currentUser = data.session?.user || null;
   updateAccount();
 
