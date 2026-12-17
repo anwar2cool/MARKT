@@ -1,13 +1,13 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="MARKT is a marketplace to discover, buy and sell great finds.">
+  <meta name="theme-color" content="#f7f5f0">
+  <meta name="description" content="Discover great finds. Buy and sell on MARKT.">
   <title>MARKT — Discover your next find</title>
   <link rel="stylesheet" href="/style.css">
-  <script src="/main.js" defer></script>
+  <script type="module" src="/main.js"></script>
 </head>
 <body>
   <header class="header">
@@ -15,6 +15,8 @@
     <nav>
       <a href="#explore">Explore</a>
       <a href="#sell">Sell</a>
+      <a href="/auctions.html">Auctions</a>
+      <a href="/messages.html">Messages</a>
       <a href="#levels">Seller levels</a>
     </nav>
     <div class="header-actions">
@@ -22,13 +24,12 @@
       <button id="accountButton" class="button button-dark">Sign in</button>
     </div>
   </header>
-
   <main>
     <section class="hero">
       <div class="hero-copy">
-        <span class="eyebrow">A BETTER WAY TO BUY AND SELL</span>
+        <span class="eyebrow">DISCOVER. EXCHANGE. MOVE FORWARD.</span>
         <h1>Find something<br><em>worth keeping.</em></h1>
-        <p>Discover great finds. Sell what you no longer need. Shop with confidence.</p>
+        <p>Discover great finds, meet trusted sellers and give good things a new home.</p>
         <div class="hero-actions">
           <a class="button button-dark" href="#explore">Explore marketplace</a>
           <a class="text-link" href="#sell">Start selling ↗</a>
@@ -41,18 +42,16 @@
           <div class="art-circle"></div>
         </div>
         <div class="art-card art-card-two">
-          <span>MARKT MARKETPLACE</span>
+          <span>THE MARKT STANDARD</span>
           <strong>Buy better.<br>Sell smarter.</strong>
         </div>
       </div>
     </section>
-
     <section class="trust-strip">
       <div><strong>01</strong><span>Discover unique finds</span></div>
       <div><strong>02</strong><span>Meet trusted sellers</span></div>
-      <div><strong>03</strong><span>Give items a new home</span></div>
+      <div><strong>03</strong><span>Shop with confidence</span></div>
     </section>
-
     <section class="section" id="explore">
       <div class="section-heading">
         <div>
@@ -61,7 +60,6 @@
           <p>Browse approved listings from the MARKT community.</p>
         </div>
       </div>
-
       <div class="toolbar">
         <input id="searchInput" type="search" placeholder="Search products...">
         <select id="sortSelect" aria-label="Sort listings">
@@ -70,60 +68,75 @@
           <option value="price-high">Price: high to low</option>
         </select>
       </div>
-
       <div id="listingGrid" class="listing-grid">
         <p class="muted">Loading listings...</p>
       </div>
-      <p id="emptyMessage" class="empty-message hidden">No listings found. Try another search.</p>
+      <p id="emptyMessage" class="empty-message hidden">
+        No listings found. Try another search.
+      </p>
     </section>
-
-    <section class="sell-section section" id="sell">
+    <section class="section sell-section" id="sell">
       <div class="sell-intro">
         <span class="eyebrow">YOUR NEXT CHAPTER</span>
         <h2>Make room for<br><em>something new.</em></h2>
         <p>List an item and let someone else discover it.</p>
         <p id="sellNotice" class="notice">Sign in to create a listing.</p>
       </div>
-
       <form id="listingForm" class="panel">
         <h3>Create a listing</h3>
-        <label>Item name
-          <input name="title" maxlength="90" required placeholder="What are you selling?">
+        <label>
+          Item name
+          <input name="title" maxlength="120" required placeholder="What are you selling?">
         </label>
-        <label>Description
-          <textarea name="description" maxlength="2000" required placeholder="Describe the item honestly..."></textarea>
+        <label>
+          Description
+          <textarea name="description" maxlength="5000" required placeholder="Describe the item honestly..."></textarea>
         </label>
-        <label>Price (USD)
-          <input name="price" type="number" min="0.50" max="100000" step="0.01" required placeholder="0.00">
+        <label>
+          Price (USD)
+          <input name="price" type="number" min="0.50" max="10000000" step="0.01" required placeholder="0.00">
         </label>
-        <label>Product photo
+        <label>
+          Product photo
           <input name="image" type="file" accept="image/jpeg,image/png,image/webp" required>
         </label>
-        <button class="button button-dark" type="submit">Submit listing for review</button>
-        <p class="small muted">Listings are checked before they appear publicly.</p>
+        <button class="button button-dark" type="submit">
+          Submit listing for review
+        </button>
+        <p class="small muted">
+          Listings are checked before they appear publicly.
+        </p>
       </form>
     </section>
-
     <section class="section levels-section" id="levels">
       <span class="eyebrow">BUILT ON TRUST</span>
       <h2>Trust grows over time.</h2>
-      <p class="section-description">Seller levels recognize consistent, responsible marketplace activity.</p>
+      <p class="section-description">
+        Seller levels recognize consistent and responsible marketplace activity.
+      </p>
       <div class="level-grid">
         <article class="level-card">
-          <span>01</span><h3>Starter</h3><p>Every seller begins here.</p>
+          <span>01</span>
+          <h3>Starter</h3>
+          <p>Every seller begins here.</p>
         </article>
         <article class="level-card">
-          <span>02</span><h3>Established</h3><p>For sellers building a track record.</p>
+          <span>02</span>
+          <h3>Established</h3>
+          <p>For sellers building a track record.</p>
         </article>
         <article class="level-card">
-          <span>03</span><h3>Trusted</h3><p>For sellers with consistent completed sales.</p>
+          <span>03</span>
+          <h3>Trusted</h3>
+          <p>For sellers with consistent completed sales.</p>
         </article>
         <article class="level-card">
-          <span>04</span><h3>Elite</h3><p>For outstanding marketplace history.</p>
+          <span>04</span>
+          <h3>Elite</h3>
+          <p>For outstanding marketplace history.</p>
         </article>
       </div>
     </section>
-
     <section class="section account-section hidden" id="accountSection">
       <div class="panel account-panel">
         <div class="account-tabs">
@@ -132,35 +145,37 @@
         </div>
         <h2 id="accountTitle">Welcome back.</h2>
         <form id="accountForm">
-          <label>Email
+          <label>
+            Email
             <input name="email" type="email" maxlength="254" required>
           </label>
-          <label>Password
+          <label>
+            Password
             <input name="password" type="password" minlength="8" maxlength="72" required>
           </label>
-          <label id="usernameLabel" class="hidden">Username
+          <label id="usernameLabel" class="hidden">
+            Username
             <input name="username" maxlength="24" minlength="3">
           </label>
-          <button class="button button-dark" type="submit" id="accountSubmit">Sign in</button>
+          <button class="button button-dark" type="submit" id="accountSubmit">
+            Sign in
+          </button>
           <p id="accountMessage" class="small muted"></p>
         </form>
         <button type="button" class="text-link" id="closeAccount">Close</button>
       </div>
     </section>
-
     <section class="section my-listings-section hidden" id="myListingsSection">
       <h2>Your listings</h2>
       <div id="myListings"></div>
       <button class="button button-outline" id="logoutButton">Sign out</button>
     </section>
   </main>
-
   <footer class="footer">
     <a class="logo" href="/">MARKT<span>.</span></a>
     <p>Discover. Exchange. Move forward.</p>
     <small>© <span id="year"></span> MARKT. All rights reserved.</small>
   </footer>
-
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
