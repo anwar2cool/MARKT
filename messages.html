@@ -1,0 +1,46 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Messages | MARKT</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/marketplace.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <a class="logo" href="/">MARKT</a>
+    <nav>
+      <a href="/">Explore</a>
+      <a href="/auctions.html">Auctions</a>
+      <a href="/messages.html">Messages</a>
+    </nav>
+  </header>
+
+  <main class="section">
+    <h1>Messages</h1>
+    <p class="muted">Your conversations with buyers and sellers.</p>
+
+    <div class="message-layout">
+      <section class="conversation-panel">
+        <h2>Inbox</h2>
+        <div id="conversation-list">Loading conversations...</div>
+      </section>
+
+      <section class="chat-panel">
+        <div id="chat-heading"><h2>Select a conversation</h2></div>
+        <div id="chat-messages" aria-live="polite">
+          Your messages will appear here.
+        </div>
+        <form id="message-form">
+          <input id="message-input" maxlength="2000"
+            placeholder="Write a message..." required>
+          <button type="submit">Send</button>
+        </form>
+        <p id="message-status" role="status"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
