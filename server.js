@@ -76,7 +76,12 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), (req,
         const order = orderId
           ? db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)
           : null;
-        if (order && order.status !== "paid") {
+        const paymentSucceeded = event.type === "checkout.session.async_payment_succeeded" ||
+          object.payment_status === "paid" || object.payment_status === "no_payment_required";
+        if (order && !paymentSucceeded) {
+          db.prepare("UPDATE orders SET status = 'processing', stripe_payment_intent_id = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
+            .run(paymentIntentId, Date.now(), order.id);
+        } else if (order && order.status !== "paid") {
           db.prepare(`
             UPDATE orders
             SET status = 'paid', stripe_payment_intent_id = ?,
