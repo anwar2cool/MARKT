@@ -940,6 +940,8 @@ app.get(
         LIMIT 10
       `).all();
 
+      const financialRows = db.prepare("SELECT COUNT(*) AS paidOrders, COALESCE(SUM(amount_cents), 0) AS grossSalesCents, COALESCE(SUM(platform_fee_cents), 0) AS platformFeeCents, COALESCE(SUM(refunded_cents), 0) AS refundsCents, COALESCE(SUM(amount_cents - platform_fee_cents), 0) AS sellerTransfersCents FROM orders WHERE status IN ('paid', 'partially_refunded', 'refunded', 'disputed', 'dispute_lost')").get();
+
       res.set("Cache-Control", "no-store");
       res.json({
         generatedAt: new Date().toISOString(),
@@ -957,15 +959,18 @@ app.get(
           totalBids: count("SELECT COUNT(*) AS count FROM bids")
         },
         financials: {
-          available: false,
+          available: Boolean(stripe),
+          mode: stripe ? "test" : "not_configured",
           currency: "USD",
           platformFeeRate: 0.08,
-          grossSales: null,
-          platformFeeRevenue: null,
-          refunds: null,
-          payouts: null,
+          paidOrders: stripe ? financialRows.paidOrders : null,
+          grossSales: stripe ? financialRows.grossSalesCents / 100 : null,
+          platformFeeRevenueBeforeRefunds: stripe ? financialRows.platformFeeCents / 100 : null,
+          refunds: stripe ? financialRows.refundsCents / 100 : null,
+          sellerTransfers: stripe ? financialRows.sellerTransfersCents / 100 : null,
+          processingFees: null,
           netRevenue: null,
-          reason: "MARKT checkout and Stripe payment records are not active yet. No revenue amount is inferred from listings or bids."
+          reason: stripe ? "Sandbox totals are derived from verified Stripe webhooks. Stripe processing fees and bank payouts are not reconciled yet." : "Stripe sandbox is not configured. No revenue amount is inferred from listings or bids."
         },
         reviewQueue,
         recentListings,
