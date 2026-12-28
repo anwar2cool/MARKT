@@ -94,4 +94,41 @@ CREATE INDEX IF NOT EXISTS bids_auction_idx
 ON bids(auction_id, amount DESC);
 `);
 
+
+const userColumns = new Set(db.pragma("table_info(users)").map((column) => column.name));
+if (!userColumns.has("stripe_account_id")) {
+  db.exec("ALTER TABLE users ADD COLUMN stripe_account_id TEXT");
+}
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,
+  buyer_id INTEGER NOT NULL,
+  seller_id INTEGER NOT NULL,
+  listing_id INTEGER NOT NULL,
+  listing_title TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  platform_fee_cents INTEGER NOT NULL,
+  refunded_cents INTEGER NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'usd',
+  status TEXT NOT NULL DEFAULT 'pending',
+  stripe_checkout_session_id TEXT UNIQUE,
+  stripe_payment_intent_id TEXT UNIQUE,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY(buyer_id) REFERENCES users(id),
+  FOREIGN KEY(seller_id) REFERENCES users(id),
+  FOREIGN KEY(listing_id) REFERENCES listings(id)
+);
+
+CREATE INDEX IF NOT EXISTS orders_status_created_idx
+ON orders(status, created_at);
+
+CREATE TABLE IF NOT EXISTS stripe_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  processed_at INTEGER NOT NULL
+);
+`);
+
 module.exports = db;
