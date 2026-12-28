@@ -782,6 +782,111 @@ setInterval(() => {
   }
 }, 60 * 1000);
 
+// READ-ONLY JARVIS BUSINESS INTELLIGENCE API
+// This endpoint is intended for server-to-server calls from JARVIS.
+// It never returns customer email addresses, passwords, or message bodies.
+const jarvisLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: "draft-7",
+  legacyHeaders: false
+});
+
+function requireJarvisKey(req, res, next) {
+  const expected = process.env.JARVIS_ADMIN_API_KEY || "";
+  const supplied = req.get("x-jarvis-admin-key") || "";
+
+  if (expected.length < 32) {
+    return res.status(503).json({
+      error: "JARVIS server access is not configured."
+    });
+  }
+
+  const expectedBytes = Buffer.from(expected);
+  const suppliedBytes = Buffer.from(supplied);
+
+  if (expectedBytes.length !== suppliedBytes.length ||
+      !crypto.timingSafeEqual(expectedBytes, suppliedBytes)) {
+    return res.status(401).json({ error: "Unauthorized." });
+  }
+
+  next();
+}
+
+app.get(
+  "/api/jarvis/overview",
+  jarvisLimiter,
+  requireJarvisKey,
+  (req, res) => {
+    try {
+      const count = (sql) => db.prepare(sql).get().count;
+      const reviewQueue = db.prepare(`
+        SELECT listings.id, listings.title, listings.status,
+               listings.created_at AS createdAt, users.username AS seller
+        FROM listings
+        JOIN users ON users.id = listings.user_id
+        WHERE listings.status IN ('pending', 'review')
+        ORDER BY listings.created_at ASC
+        LIMIT 10
+      `).all();
+
+      const recentListings = db.prepare(`
+        SELECT listings.id, listings.title, listings.status,
+               listings.created_at AS createdAt, users.username AS seller
+        FROM listings
+        JOIN users ON users.id = listings.user_id
+        ORDER BY listings.created_at DESC
+        LIMIT 10
+      `).all();
+
+      const activeAuctions = db.prepare(`
+        SELECT auctions.id, auctions.current_bid AS currentBid,
+               auctions.ends_at AS endsAt, listings.title
+        FROM auctions
+        JOIN listings ON listings.id = auctions.listing_id
+        WHERE auctions.status = 'active'
+        ORDER BY auctions.ends_at ASC
+        LIMIT 10
+      `).all();
+
+      res.set("Cache-Control", "no-store");
+      res.json({
+        generatedAt: new Date().toISOString(),
+        source: "MARKT application database",
+        marketplace: {
+          users: count("SELECT COUNT(*) AS count FROM users"),
+          listings: count("SELECT COUNT(*) AS count FROM listings"),
+          approvedListings: count("SELECT COUNT(*) AS count FROM listings WHERE status = 'approved'"),
+          pendingReview: count("SELECT COUNT(*) AS count FROM listings WHERE status IN ('pending', 'review')"),
+          rejectedListings: count("SELECT COUNT(*) AS count FROM listings WHERE status = 'rejected'"),
+          conversations: count("SELECT COUNT(*) AS count FROM conversations"),
+          messages: count("SELECT COUNT(*) AS count FROM messages"),
+          unreadMessages: count("SELECT COUNT(*) AS count FROM messages WHERE read_at IS NULL"),
+          activeAuctions: count("SELECT COUNT(*) AS count FROM auctions WHERE status = 'active'"),
+          totalBids: count("SELECT COUNT(*) AS count FROM bids")
+        },
+        financials: {
+          available: false,
+          currency: "USD",
+          platformFeeRate: 0.08,
+          grossSales: null,
+          platformFeeRevenue: null,
+          refunds: null,
+          payouts: null,
+          netRevenue: null,
+          reason: "MARKT checkout and Stripe payment records are not active yet. No revenue amount is inferred from listings or bids."
+        },
+        reviewQueue,
+        recentListings,
+        activeAuctions
+      });
+    } catch (error) {
+      console.error("JARVIS overview error:", error.message);
+      res.status(500).json({ error: "Could not load MARKT overview." });
+    }
+  }
+);
+
 // PAYMENTS NOT ACTIVE
 app.post("/api/checkout", requireAuth, (req, res) => {
   res.status(501).json({
