@@ -7,6 +7,7 @@ const SQLiteStore = require("connect-sqlite3")(session);
 const bcrypt = require("bcryptjs");
 const multer = require("multer");
 const OpenAI = require("openai");
+const Stripe = require("stripe");
 const rateLimit = require("express-rate-limit");
 const path = require("path");
 const fs = require("fs");
@@ -34,7 +35,97 @@ const openai = process.env.OPENAI_API_KEY
   ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
   : null;
 
+// Payments are deliberately locked to Stripe test mode until the owner
+// explicitly approves a separate live-mode release.
+const stripeSecret = process.env.STRIPE_SECRET_KEY || "";
+const stripe = stripeSecret.startsWith("sk_test_")
+  ? new Stripe(stripeSecret)
+  : null;
+
 app.disable("x-powered-by");
+
+// Stripe requires the untouched raw request body for signature verification.
+// This route must be registered before express.json().
+app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), (req, res) => {
+  if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
+    return res.status(503).json({ error: "Stripe test webhook is not configured." });
+  }
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(
+      req.body,
+      req.headers["stripe-signature"],
+      process.env.STRIPE_WEBHOOK_SECRET
+    );
+  } catch (error) {
+    return res.status(400).json({ error: "Invalid Stripe webhook signature." });
+  }
+
+  try {
+    const object = event.data?.object || {};
+    const processEvent = db.transaction(() => {
+      if (db.prepare("SELECT id FROM stripe_events WHERE id = ?").get(event.id)) return;
+
+      const paymentIntentId = typeof object.payment_intent === "string"
+        ? object.payment_intent
+        : object.payment_intent?.id || null;
+
+      if (event.type === "checkout.session.completed" ||
+          event.type === "checkout.session.async_payment_succeeded") {
+        const orderId = object.metadata?.orderId;
+        const order = orderId
+          ? db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId)
+          : null;
+        if (order && order.status !== "paid") {
+          db.prepare(`
+            UPDATE orders
+            SET status = 'paid', stripe_payment_intent_id = ?,
+                updated_at = ?
+            WHERE id = ?
+          `).run(paymentIntentId, Date.now(), order.id);
+          db.prepare("UPDATE users SET sales = sales + 1 WHERE id = ?").run(order.seller_id);
+        }
+      } else if (event.type === "checkout.session.expired") {
+        const orderId = object.metadata?.orderId;
+        if (orderId) {
+          db.prepare("UPDATE orders SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'pending'")
+            .run(Date.now(), orderId);
+        }
+      } else if (event.type === "charge.refunded" && paymentIntentId) {
+        db.prepare(`
+          UPDATE orders
+          SET refunded_cents = ?, status = CASE
+            WHEN ? >= amount_cents THEN 'refunded'
+            ELSE 'partially_refunded'
+          END, updated_at = ?
+          WHERE stripe_payment_intent_id = ?
+        `).run(Number(object.amount_refunded || 0), Number(object.amount_refunded || 0), Date.now(), paymentIntentId);
+      } else if (event.type === "charge.dispute.created" && paymentIntentId) {
+        db.prepare("UPDATE orders SET status = 'disputed', updated_at = ? WHERE stripe_payment_intent_id = ?")
+          .run(Date.now(), paymentIntentId);
+      } else if (event.type === "charge.dispute.closed" && paymentIntentId) {
+        const status = object.status === "won" ? "paid" : "dispute_lost";
+        db.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE stripe_payment_intent_id = ?")
+          .run(status, Date.now(), paymentIntentId);
+      } else if (event.type === "payment_intent.payment_failed") {
+        const orderId = object.metadata?.orderId;
+        if (orderId) {
+          db.prepare("UPDATE orders SET status = 'failed', updated_at = ? WHERE id = ? AND status = 'pending'")
+            .run(Date.now(), orderId);
+        }
+      }
+
+      db.prepare("INSERT INTO stripe_events (id, type, processed_at) VALUES (?, ?, ?)")
+        .run(event.id, event.type, Date.now());
+    });
+    processEvent();
+    return res.status(200).json({ received: true });
+  } catch (error) {
+    console.error("Stripe webhook processing error:", error.message);
+    return res.status(500).json({ error: "Webhook processing failed. Stripe can retry this event." });
+  }
+});
+
 app.use(express.json({ limit: "20kb" }));
 app.use(express.urlencoded({ extended: false }));
 
@@ -887,11 +978,157 @@ app.get(
   }
 );
 
-// PAYMENTS NOT ACTIVE
-app.post("/api/checkout", requireAuth, (req, res) => {
-  res.status(501).json({
-    error: "Checkout is not configured. No payment was taken."
-  });
+// STRIPE CONNECT SELLER ONBOARDING (SANDBOX ONLY)
+app.post("/api/stripe/connect/onboard", requireAuth, async (req, res) => {
+  if (!stripe) {
+    return res.status(503).json({ error: "Stripe test mode is not configured. Live mode is intentionally disabled." });
+  }
+  const user = getUser(req);
+  if (!user) return res.status(401).json({ error: "Please sign in again." });
+
+  try {
+    let accountId = user.stripe_account_id;
+    if (!accountId) {
+      const account = await stripe.accounts.create({
+        country: "US",
+        email: user.email,
+        controller: {
+          fees: { payer: "application" },
+          losses: { payments: "application" },
+          stripe_dashboard: { type: "express" }
+        },
+        capabilities: { transfers: { requested: true } },
+        metadata: { markt_user_id: String(user.id) }
+      });
+      accountId = account.id;
+      db.prepare("UPDATE users SET stripe_account_id = ? WHERE id = ?")
+        .run(accountId, user.id);
+    }
+
+    const baseUrl = new URL(process.env.PUBLIC_BASE_URL || "https://markt-opal.vercel.app");
+    if (!["https:", "http:"].includes(baseUrl.protocol)) throw new Error("Invalid public site URL.");
+    const link = await stripe.accountLinks.create({
+      account: accountId,
+      refresh_url: new URL("/?stripe=refresh", baseUrl).toString(),
+      return_url: new URL("/?stripe=return", baseUrl).toString(),
+      type: "account_onboarding"
+    });
+    return res.status(200).json({ url: link.url });
+  } catch (error) {
+    console.error("Stripe Connect onboarding error:", error.message);
+    return res.status(502).json({ error: "Could not start seller payout onboarding." });
+  }
+});
+
+app.get("/api/stripe/connect/status", requireAuth, async (req, res) => {
+  if (!stripe) return res.status(503).json({ error: "Stripe test mode is not configured." });
+  const user = getUser(req);
+  if (!user?.stripe_account_id) {
+    return res.json({ connected: false, transfersEnabled: false, payoutsEnabled: false });
+  }
+  try {
+    const account = await stripe.accounts.retrieve(user.stripe_account_id);
+    return res.json({
+      connected: true,
+      detailsSubmitted: Boolean(account.details_submitted),
+      transfersEnabled: account.capabilities?.transfers === "active",
+      payoutsEnabled: Boolean(account.payouts_enabled)
+    });
+  } catch {
+    return res.status(502).json({ error: "Could not retrieve seller payout status." });
+  }
+});
+
+// CHECKOUT — one approved listing per order, 8% MARKT platform fee.
+// The platform is responsible for Stripe fees, refunds and disputes on destination charges.
+app.post("/api/checkout", requireAuth, async (req, res) => {
+  if (!stripe) {
+    return res.status(503).json({ error: "Stripe test mode is not configured. No payment was taken." });
+  }
+  const listingId = Number(req.body.listingId);
+  if (!Number.isInteger(listingId) || listingId < 1) {
+    return res.status(400).json({ error: "Choose a valid listing." });
+  }
+
+  const buyer = getUser(req);
+  const listing = db.prepare(`
+    SELECT listings.*, users.username AS seller_username,
+           users.stripe_account_id AS seller_stripe_account_id
+    FROM listings
+    JOIN users ON users.id = listings.user_id
+    WHERE listings.id = ?
+  `).get(listingId);
+
+  if (!listing || listing.status !== "approved") {
+    return res.status(404).json({ error: "Approved listing not found." });
+  }
+  if (listing.user_id === buyer.id) {
+    return res.status(400).json({ error: "You cannot purchase your own listing." });
+  }
+  if (!listing.seller_stripe_account_id) {
+    return res.status(409).json({ error: "This seller has not completed payout onboarding yet." });
+  }
+
+  try {
+    const account = await stripe.accounts.retrieve(listing.seller_stripe_account_id);
+    if (account.capabilities?.transfers !== "active" || !account.payouts_enabled) {
+      return res.status(409).json({ error: "This seller's Stripe payout account is not ready yet." });
+    }
+
+    const amountCents = Math.round(Number(listing.price) * 100);
+    const platformFeeCents = Math.round(amountCents * 0.08);
+    if (!Number.isSafeInteger(amountCents) || amountCents < 50 || platformFeeCents < 1) {
+      return res.status(400).json({ error: "This listing has an invalid checkout amount." });
+    }
+
+    const orderId = crypto.randomUUID();
+    const now = Date.now();
+    db.prepare(`
+      INSERT INTO orders
+      (id, buyer_id, seller_id, listing_id, listing_title,
+       amount_cents, platform_fee_cents, currency, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'usd', 'pending', ?, ?)
+    `).run(orderId, buyer.id, listing.user_id, listing.id, listing.title,
+      amountCents, platformFeeCents, now, now);
+
+    const baseUrl = new URL(process.env.PUBLIC_BASE_URL || "https://markt-opal.vercel.app");
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      customer_email: buyer.email,
+      client_reference_id: orderId,
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: amountCents,
+          product_data: {
+            name: listing.title.slice(0, 250),
+            description: listing.description.slice(0, 500)
+          }
+        }
+      }],
+      payment_intent_data: {
+        application_fee_amount: platformFeeCents,
+        transfer_data: { destination: listing.seller_stripe_account_id },
+        metadata: {
+          orderId,
+          listingId: String(listing.id),
+          buyerId: String(buyer.id),
+          sellerId: String(listing.user_id)
+        }
+      },
+      metadata: { orderId, listingId: String(listing.id) },
+      success_url: new URL("/?checkout=success&session_id={CHECKOUT_SESSION_ID}", baseUrl).toString(),
+      cancel_url: new URL("/?checkout=cancelled", baseUrl).toString()
+    });
+
+    db.prepare("UPDATE orders SET stripe_checkout_session_id = ?, updated_at = ? WHERE id = ?")
+      .run(session.id, Date.now(), orderId);
+    return res.status(201).json({ url: session.url, orderId });
+  } catch (error) {
+    console.error("Stripe checkout error:", error.message);
+    return res.status(502).json({ error: "Could not start checkout. No confirmed payment was recorded." });
+  }
 });
 
 // UNKNOWN API ROUTES
