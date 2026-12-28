@@ -54,3 +54,39 @@ verified payment webhooks, refunds, and payout records are implemented.
 The endpoint reports this explicitly instead of estimating revenue from
 listing prices or bids. This endpoint is read-only and cannot approve
 listings, change accounts, issue refunds, or move money.
+
+## Stripe Connect sandbox checkout
+
+The payment routes are implemented for **test mode only**. The server accepts
+only an `sk_test_` key; live keys are deliberately rejected until a separate
+owner-approved release.
+
+- Sellers start Express payout onboarding with `POST /api/stripe/connect/onboard`.
+- Seller readiness is checked with `GET /api/stripe/connect/status`.
+- A signed-in buyer starts a one-listing Checkout Session with
+  `POST /api/checkout` and JSON `{"listingId": 123}`.
+- Destination charges retain an 8% MARKT application fee and route the
+  remainder to the seller's connected account. MARKT pays Stripe processing
+  fees and carries destination-charge refund/dispute exposure.
+- Register `POST /api/stripe/webhook` in Stripe Workbench and subscribe to
+  `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+  `checkout.session.expired`, `charge.refunded`,
+  `charge.dispute.created`, and `charge.dispute.closed`.
+- The webhook verifies Stripe signatures against the raw request body and
+  stores event IDs to prevent duplicate order updates.
+
+Configure `STRIPE_SECRET_KEY` with a test secret, `STRIPE_WEBHOOK_SECRET`
+with the test endpoint signing secret, and `PUBLIC_BASE_URL` in the server's
+encrypted environment. Do not use live keys. Seller transfers are not the same
+as bank payouts; connected sellers must complete Stripe's verification and
+add an eligible payout account. Processing-fee reconciliation and refund
+controls are not implemented yet, so net profit and actual bank payouts are
+not reported as if known.
+
+## JARVIS data bridge
+
+The private `GET /api/jarvis/overview` endpoint now reports marketplace
+counts and verified sandbox order totals. It is read-only and protected by
+`JARVIS_ADMIN_API_KEY`. Keep the endpoint on a persistent Node host with
+persistent database storage; the current SQLite database must not be treated
+as durable on a serverless filesystem.
